@@ -60,10 +60,13 @@ A diferencia de los labs, esto es infraestructura REAL que dejas corriendo (es g
 | # | Etapa | Qué creas | Costo |
 |---|-------|-----------|-------|
 | 1 | [Organization + Cuentas](./01-organization/) | Organization, OUs, cuentas hijas | $0 |
-| 2 | [Security Baseline](./02-security-baseline/) | CloudTrail, GuardDuty, Security Hub | $0 (30 días) |
-| 3 | [IAM Identity Center](./03-iam-identity-center/) | SSO para acceder a todas las cuentas | $0 |
+| 2 | Security Baseline (próximamente) | CloudTrail, GuardDuty, Security Hub | $0 (30 días) |
+| 3 | IAM Identity Center (próximamente) | SSO para acceder a todas las cuentas | $0 |
 | 4 | [SCPs & Guardrails](./04-scps-guardrails/) | Políticas que restringen acciones peligrosas | $0 |
 | 5 | [FinOps & Cost Control](./05-finops-cost-control/) | Budgets, alertas, tags obligatorios | $0 |
+
+> **Nota:** Las etapas 2 y 3 están en desarrollo. Por ahora puedes hacer las
+> etapas 1, 4 y 5 sin problema (no dependen de las intermedias).
 
 ## ⚠️ IMPORTANTE: Esto NO es un lab que destruyes
 
@@ -74,16 +77,29 @@ Es la base de tu cuenta AWS. Destruirla significaría cerrar las cuentas hijas (
 
 - Cuenta AWS existente (será tu management account)
 - AWS CLI configurado con permisos de admin
-- Terraform >= 1.5
+- Terraform >= 1.10
 - 2 emails para las cuentas hijas (pueden ser aliases de Gmail)
 
 ## Quick Start
 
 ```bash
+# 1. Clonar el repositorio
 git clone https://github.com/TU_USUARIO/aws-landing-zone.git
 cd aws-landing-zone
 
-# Empezar por la etapa 1
+# 2. Verificar que tienes las herramientas
+aws --version        # Necesitas v2.x
+terraform --version  # Necesitas >= 1.10
+
+# 3. Verificar credenciales AWS
+aws sts get-caller-identity
+# Debe mostrar tu Account ID y ARN
+# Si da error: ejecuta "aws configure" primero
+
+# 4. Empezar por la etapa 1
 cd 01-organization/
-# Leer el README.md y seguir paso a paso
+# Abre README.md y sigue el paso a paso (LÉELO TODO antes de ejecutar)
 ```
+
+> **Orden obligatorio:** Etapa 1 → Etapa 4 → Etapa 5
+> (Las etapas 2 y 3 están en desarrollo)

@@ -76,28 +76,80 @@ aws iam get-user
 
 ## Paso 2: Revisar los archivos Terraform
 
+Antes de ejecutar nada, miremos qué archivos vas a usar. Navega a la carpeta:
+
+```bash
+# Desde la raíz del proyecto aws-landing-zone:
+cd 01-organization/
+
+# Ver qué hay:
+ls terraform/
+# Debes ver:
+#   accounts.tf  main.tf  ous.tf  outputs.tf  terraform.tfvars  variables.tf  versions.tf
+```
+
+Cada archivo tiene una responsabilidad:
+
 ```
 terraform/
-├── main.tf              # Provider + Organization
-├── ous.tf               # Organizational Units
-├── accounts.tf          # Cuentas hijas (security, development)
-├── variables.tf         # Emails y configuración
-├── outputs.tf           # IDs de cuentas y OUs
-├── versions.tf          # Versiones pinneadas
-└── terraform.tfvars     # ← EDITAR con tus emails reales
+├── versions.tf      → Qué versiones de Terraform y providers usar
+├── main.tf          → Provider de AWS + la Organization en sí
+├── ous.tf           → Organizational Units (Security, Workloads, Suspended)
+├── accounts.tf      → Cuentas hijas (security, development)
+├── variables.tf     → Variables (emails que tú configuras)
+├── terraform.tfvars → ← ESTE ES EL QUE VAS A EDITAR (tus emails)
+└── outputs.tf       → IDs que Terraform te muestra al terminar
 ```
+
+> **No necesitas editar NINGÚN archivo .tf.** Solo `terraform.tfvars` (paso 3).
+> Los .tf definen la infraestructura, el .tfvars define TUS valores específicos.
 
 ---
 
 ## Paso 3: Configurar tus emails
 
-Edita `terraform/terraform.tfvars`:
+Necesitas poner TUS emails reales. Abre el archivo `terraform/terraform.tfvars`
+con tu editor:
+
+```bash
+# Con nano (el más fácil para principiantes):
+nano terraform/terraform.tfvars
+
+# O con VS Code:
+code terraform/terraform.tfvars
+
+# O con vim:
+vim terraform/terraform.tfvars
+```
+
+El archivo se ve así:
 
 ```hcl
-# CAMBIAR estos emails por los tuyos
-security_account_email    = "tucorreo+awssecurity@gmail.com"
-development_account_email = "tucorreo+awsdev@gmail.com"
+aws_region = "us-east-1"
+
+security_account_email    = "tucorreo+awssecurity@gmail.com"   # ← CAMBIAR
+development_account_email = "tucorreo+awsdev@gmail.com"        # ← CAMBIAR
 ```
+
+**Cambia los emails por los tuyos.** Ejemplo real:
+
+```hcl
+aws_region = "us-east-1"
+
+security_account_email    = "juanperez+awssecurity@gmail.com"
+development_account_email = "juanperez+awsdev@gmail.com"
+```
+
+**Guarda el archivo** (en nano: `Ctrl+O`, luego `Enter`, luego `Ctrl+X`).
+
+> **¿Por qué el `+` en el email?**
+> Gmail tiene una feature: si tu email es `juanperez@gmail.com`, puedes
+> usar `juanperez+cualquiercosa@gmail.com` y el email llega al MISMO buzón.
+> AWS necesita emails ÚNICOS por cuenta, pero tú no quieres crear 3 cuentas
+> de email diferentes. Con el truco del `+` usas UN solo buzón para todo.
+>
+> **¿No usas Gmail?** Outlook también soporta el truco del `+`.
+> Si tu proveedor no lo soporta, necesitas 2 emails reales diferentes.
 
 ---
 
@@ -199,19 +251,41 @@ resource "aws_organizations_account" "security" {
 
 ## Paso 5: Inicializar y aplicar
 
+Ahora vamos a ejecutar Terraform para crear todo. Desde tu terminal:
+
 ```bash
+# Navegar a la carpeta de terraform (si no estás ya ahí)
 cd terraform/
 
-# Inicializar
-terraform init
+# Verificar que estás en el lugar correcto
+ls
+# Debes ver: accounts.tf  main.tf  ous.tf  outputs.tf  terraform.tfvars  variables.tf  versions.tf
+```
 
-# Ver el plan
+**5.1: Inicializar Terraform (descarga los plugins necesarios)**
+
+```bash
+terraform init
+```
+
+Debes ver al final:
+```
+Terraform has been successfully initialized!
+```
+
+> Si ves un error de red: verifica tu conexión a internet.
+> Si ves "Incompatible Terraform version": actualiza Terraform a >= 1.10.
+
+**5.2: Ver qué va a crear (SIEMPRE revisar antes de aplicar)**
+
+```bash
 terraform plan
 ```
 
-Deberías ver algo como:
+Lee el output. Debes ver algo como:
 ```
-Plan: 6 to add
+Plan: 6 to add, 0 to change, 0 to destroy.
+
   + aws_organizations_organization.org
   + aws_organizations_organizational_unit.security
   + aws_organizations_organizational_unit.workloads
@@ -220,50 +294,134 @@ Plan: 6 to add
   + aws_organizations_account.development
 ```
 
+Eso significa: va a crear 1 Organization, 3 OUs y 2 cuentas. Perfecto.
+
+> **Si ves errores aquí:**
+> - `Invalid value for "security_account_email"` → no editaste terraform.tfvars con tus emails
+> - `No valid credential sources` → tus credenciales AWS expiraron (`aws configure` de nuevo)
+> - `AlreadyInOrganizationException` → tu cuenta ya tiene una Organization creada
+
+**5.3: Aplicar (crear los recursos en AWS)**
+
 ```bash
-# Aplicar (crear la Organization y cuentas)
 terraform apply
 ```
 
-⏱️ **Tiempo: 2-5 minutos** (crear cuentas tarda un poco)
+Terraform te muestra el plan otra vez y pregunta:
+```
+Do you want to perform these actions?
+  Enter a value:
+```
+
+Escribe `yes` (las 3 letras, no solo "y") y presiona Enter.
+
+⏱️ **Tiempo: 2-5 minutos** (crear cuentas de AWS tarda un poco)
+
+Al terminar verás:
+```
+Apply complete! Resources: 6 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+assume_role_development = "aws sts assume-role --role-arn arn:aws:iam::123456789012:role/OrganizationAccountAccessRole --role-session-name admin"
+assume_role_security = "aws sts assume-role --role-arn arn:aws:iam::987654321098:role/OrganizationAccountAccessRole --role-session-name admin"
+development_account_id = "123456789012"
+organization_id = "o-abc123defg"
+ou_security_id = "ou-abc1-98765432"
+ou_workloads_id = "ou-abc1-23456789"
+security_account_id = "987654321098"
+```
+
+**⚠️ GUARDA ESTOS OUTPUTS.** Los vas a necesitar en las etapas 4 y 5.
+Puedes verlos de nuevo cuando quieras con: `terraform output`
 
 ---
 
-## Paso 6: Verificar
+## Paso 6: Verificar que todo se creó correctamente
+
+Ejecuta estos comandos uno por uno para confirmar:
 
 ```bash
-# Ver la organización
-aws organizations describe-organization
+# 1. Verificar que la Organization existe
+aws organizations describe-organization --query 'Organization.Id' --output text
+# ✅ Debe mostrar: o-xxxxxxxxxx
 
-# Ver las cuentas
-aws organizations list-accounts
+# 2. Verificar que las cuentas hijas existen
+aws organizations list-accounts --query 'Accounts[].{Name:Name, Id:Id, Status:Status}' --output table
+# ✅ Debe mostrar 3 cuentas:
+#   - Tu cuenta original (management)
+#   - "security" con Status ACTIVE
+#   - "development" con Status ACTIVE
 
-# Ver las OUs
-aws organizations list-organizational-units-for-parent \
-  --parent-id $(aws organizations list-roots --query 'Roots[0].Id' --output text)
+# 3. Verificar que las OUs existen
+ROOT_ID=$(aws organizations list-roots --query 'Roots[0].Id' --output text)
+aws organizations list-organizational-units-for-parent --parent-id $ROOT_ID \
+  --query 'OrganizationalUnits[].{Name:Name, Id:Id}' --output table
+# ✅ Debe mostrar: Security, Workloads, Suspended
 ```
+
+> **Si alguna cuenta tiene Status "IN_PROGRESS":** AWS todavía está creando la
+> cuenta. Espera 2-3 minutos y vuelve a ejecutar el comando. Es normal.
 
 ---
 
-## Paso 7: Acceder a las cuentas hijas
+## Paso 7: Entender cómo acceder a las cuentas hijas
 
-Por ahora, la única forma de acceder a las cuentas hijas es con `AssumeRole`
-desde la management account:
+Ahora tienes 3 cuentas AWS pero solo puedes loguearte directamente a la
+management account (la original). Para acceder a las otras necesitas "asumir
+un rol" — es como decir "quiero actuar como admin de la cuenta development".
+
+**El concepto es así:**
+```
+Tú (logueado en management account)
+  │
+  ├── "Quiero acceder a development"
+  │   → Asumes el rol OrganizationAccountAccessRole en esa cuenta
+  │   → Ahora tus comandos se ejecutan COMO SI estuvieras en development
+  │
+  └── "Quiero volver a management"
+      → Quitas las credenciales temporales
+      → Vuelves a ser tu usuario original
+```
+
+**Cómo hacerlo (paso a paso):**
 
 ```bash
-# Acceder a la cuenta security
-aws sts assume-role \
-  --role-arn arn:aws:iam::ACCOUNT_ID_SECURITY:role/OrganizationAccountAccessRole \
-  --role-session-name admin-session
+# 1. Obtener los Account IDs (Terraform te los dio en el paso 5)
+terraform output development_account_id
+# Ejemplo: "123456789012"
 
-# Acceder a la cuenta development
+terraform output security_account_id
+# Ejemplo: "987654321098"
+
+# 2. Asumir el rol en la cuenta development
+# (copia el Account ID del paso anterior)
 aws sts assume-role \
-  --role-arn arn:aws:iam::ACCOUNT_ID_DEV:role/OrganizationAccountAccessRole \
+  --role-arn arn:aws:iam::123456789012:role/OrganizationAccountAccessRole \
   --role-session-name admin-session
 ```
 
-> En la etapa 3 configuraremos IAM Identity Center (SSO) para que puedas
-> acceder a cualquier cuenta con un solo login (mucho más fácil).
+El comando devuelve credenciales temporales (AccessKeyId, SecretAccessKey, SessionToken).
+Para usarlas:
+
+```bash
+# 3. Exportar las credenciales (reemplaza con los valores que te dio el comando)
+export AWS_ACCESS_KEY_ID="ASIAxxxxxxxx"
+export AWS_SECRET_ACCESS_KEY="xxxxxxxx"
+export AWS_SESSION_TOKEN="xxxxxxxx"
+
+# 4. Verificar que estás "dentro" de development
+aws sts get-caller-identity
+# Debe mostrar el Account 123456789012 (development, no management)
+
+# 5. Cuando quieras volver a tu cuenta original:
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+aws sts get-caller-identity
+# Ahora muestra tu management account de nuevo
+```
+
+> **Esto es temporal y engorroso.** En la etapa 3 (próximamente) se configura
+> IAM Identity Center (SSO) para acceder con un solo click desde el navegador.
 
 ---
 
@@ -274,9 +432,10 @@ Ahora tienes:
 - ✅ 3 OUs: Security, Workloads, Suspended
 - ✅ Cuenta `security` en la OU Security
 - ✅ Cuenta `development` en la OU Workloads
-- ✅ Servicios de AWS habilitados a nivel org
+- ✅ Servicios de AWS habilitados a nivel org (CloudTrail, GuardDuty, SSO, etc.)
 
-**Siguiente paso:** Ve a `02-security-baseline/README.md`
+**Siguiente paso:** Ve a `../04-scps-guardrails/README.md` para crear los guardrails
+que protegen tu billetera.
 
 ---
 
