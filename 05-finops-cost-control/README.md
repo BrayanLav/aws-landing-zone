@@ -1,193 +1,263 @@
-# Etapa 5: FinOps & Cost Control
+# Etapa 3: FinOps & Cost Control
 
 ## Qué vamos a hacer
 
-Configurar controles de costos a nivel de organización: budgets con alertas por email,
-tag policies que obligan a etiquetar recursos, y SCPs que ya bloquearon instancias caras
-en la etapa anterior.
+Configurar alertas de costos desde la consola para que te lleguen emails
+automáticos ANTES de que la factura se dispare. También vamos a crear
+una Tag Policy para obligar a etiquetar recursos.
 
-Al terminar esta etapa vas a recibir emails automáticos si alguna cuenta se pasa
-del presupuesto, y los recursos sin tags serán rechazados.
+Al terminar, recibirás emails cuando gastes el 50%, 80% y 100% de tu presupuesto.
+
+**Todo se hace desde la consola web.** No necesitas terminal.
 
 ---
 
 ## Antes de empezar
 
-**Prerequisitos:**
 - ✅ Etapa 1 completada (Organization + cuentas creadas)
-- ✅ Etapa 4 completada (SCPs que bloquean instancias caras)
+- ✅ (Recomendado) Etapa 2 completada (SCPs)
+- ✅ Tener el **Account ID** de la cuenta development (12 dígitos)
 
 ---
 
-## Paso 1: Entender FinOps
+## Paso 1: Habilitar acceso al Billing para IAM users
 
-**FinOps** = Financial Operations. Es la práctica de gestionar costos cloud
-como un equipo (ingeniería + finanzas + negocio).
+Por defecto, solo el root user puede ver el billing. Vamos a habilitarlo
+para usuarios IAM (incluyendo el rol de OrganizationAccountAccessRole):
 
-Para tu caso personal, FinOps significa:
-- Saber cuánto gastas por cuenta y por proyecto
-- Recibir alertas ANTES de que la factura se dispare
-- Obligar tags para poder filtrar costos en Cost Explorer
-- Bloquear recursos caros que no necesitas (ya hecho con SCPs)
+1. Ir a: https://console.aws.amazon.com/billing/home#/account
+2. Buscar la sección **"IAM user and role access to Billing information"**
+3. Click en **"Edit"**
+4. Marcar la casilla **"Activate IAM Access"**
+5. Click **"Update"**
 
----
-
-## Paso 2: Qué vamos a configurar
-
-| Recurso | Qué hace |
-|---------|----------|
-| **Budget global** | Alerta si TODA la org gasta más de $50/mes |
-| **Budget development** | Alerta si la cuenta dev gasta más de $30/mes |
-| **Tag Policy** | Obliga tags `Project`, `Owner`, `Environment` en recursos |
-| **Alertas al 50%, 80% y 100%** | Emails progresivos antes de pasarte |
+> Sin esto, los budgets que crees no van a poder consultarse desde roles IAM
+> y el acceso al billing dará error.
 
 ---
 
-## Paso 3: Configurar variables
+## Paso 2: Crear el Budget Global (toda la Organization)
 
-Edita `terraform/terraform.tfvars`:
+1. Ir a: https://console.aws.amazon.com/billing/home#/budgets
+   (o buscar "Budgets" en la barra de búsqueda)
+2. Click en **"Create a budget"**
+3. Seleccionar **"Customize (advanced)"**
+4. Budget type: **"Cost budget"**
+5. Click **"Next"**
 
-```hcl
-alert_email                = "tucorreo@gmail.com"  # ← CAMBIAR
-monthly_budget_total       = "50"                  # USD/mes para toda la org
-monthly_budget_development = "30"                  # USD/mes solo para dev
-development_account_id     = "123456789012"        # ← output de etapa 1
-ou_workloads_id            = "ou-xxxx-xxxxxxxx"    # ← output de etapa 1
-```
+**Configurar el budget:**
+- **Budget name:** `monthly-total-organization`
+- **Period:** Monthly
+- **Budget renewal type:** Recurring budget
+- **Budgeting method:** Fixed
+- **Enter your budgeted amount:** `50` (o lo que quieras como máximo mensual)
 
----
+6. Click **"Next"**
 
-## Paso 4: Entender los Budgets
+**Configurar alertas (agregar 3):**
 
-```hcl
-resource "aws_budgets_budget" "monthly_total" {
-  budget_type  = "COST"
-  limit_amount = "50"        # $50 USD máximo
-  time_unit    = "MONTHLY"   # Se resetea cada mes
+**Alerta 1: al 50%**
+- Click **"Add an alert threshold"**
+- Threshold: `50` %
+- Trigger: **Actual** (gasto real, no proyectado)
+- Email recipients: `tucorreo@gmail.com`
 
-  # Alerta al 50% ($25)
-  notification {
-    threshold      = 50
-    threshold_type = "PERCENTAGE"
-    notification_type = "ACTUAL"   # Gasto REAL (no proyectado)
-  }
+**Alerta 2: al 80%**
+- Click **"Add an alert threshold"**
+- Threshold: `80` %
+- Trigger: **Actual**
+- Email recipients: `tucorreo@gmail.com`
 
-  # Alerta al 80% ($40)
-  notification {
-    threshold      = 80
-    ...
-  }
+**Alerta 3: al 100%**
+- Click **"Add an alert threshold"**
+- Threshold: `100` %
+- Trigger: **Actual**
+- Email recipients: `tucorreo@gmail.com`
 
-  # Alerta al 100% ($50) - ya te pasaste
-  notification {
-    threshold      = 100
-    ...
-  }
-}
-```
+7. Click **"Next"**
+8. Revisar y click **"Create budget"**
 
-> **🏆 Buena práctica: Alertas progresivas (50%, 80%, 100%).**
+> **¿Por qué 3 alertas?**
+> - 50% = "llevas la mitad, revisa qué está consumiendo"
+> - 80% = "cuidado, estás cerca del límite"
+> - 100% = "te pasaste, destruye lo que no necesites YA"
 >
-> La alerta al 50% te da tiempo de reaccionar. Si esperas al 100%,
-> ya gastaste todo. Con 50% puedes investigar qué está consumiendo
-> y destruir lo que no necesitas.
-
-> **🏆 Buena práctica: Budget por cuenta.**
->
-> Un budget global no te dice QUIÉN está gastando. Con budgets por cuenta
-> sabes inmediatamente si es development o security la que se disparó.
+> AWS NO apaga tus recursos cuando llegas al 100%. Solo te avisa.
+> Tú decides si destruir algo o aceptar el gasto.
 
 ---
 
-## Paso 5: Entender Tag Policies
+## Paso 3: Crear Budget específico para Development
 
-```hcl
-resource "aws_organizations_policy" "require_tags" {
-  type = "TAG_POLICY"
+Repite el proceso pero filtrado por la cuenta development:
 
-  content = jsonencode({
-    tags = {
-      Project = {
-        enforced_for = {
-          "@@assign" = ["ec2:instance", "s3:bucket", "eks:cluster", ...]
-        }
+1. Ir a Budgets → **"Create a budget"**
+2. **"Customize (advanced)"** → **"Cost budget"** → Next
+
+**Configurar:**
+- **Budget name:** `development-account-monthly`
+- **Period:** Monthly
+- **Budgeting method:** Fixed
+- **Amount:** `30` (USD)
+
+**Agregar filtro por cuenta:**
+- Expande la sección **"Budget scope"** o **"Filters"**
+- Filter type: **"Linked Account"**
+- Selecciona la cuenta **"development"** (o pega su Account ID)
+
+**Alertas:**
+- Alerta 1: 80% - Actual - tu email
+- Alerta 2: 100% - **Forecasted** (proyectado, te avisa ANTES de pasarte)
+
+3. Click **"Create budget"**
+
+> **¿Qué es "Forecasted"?**
+> AWS mira cuánto llevas gastado y calcula: "a este ritmo, ¿llegarás al límite?"
+> Si proyecta que sí, te avisa ANTES de que pase. Muy útil para el budget
+> de development donde los costos pueden subir rápido con labs.
+
+---
+
+## Paso 4: Crear una Tag Policy
+
+Las Tag Policies obligan a que los recursos tengan ciertas etiquetas.
+Esto es importante para saber después "¿qué proyecto generó este costo?"
+
+1. Ir a AWS Organizations (buscar en la barra)
+2. Panel izquierdo → **"Policies"** → **"Tag policies"**
+3. Click en **"Create policy"**
+
+**Configurar:**
+- **Policy name:** `require-cost-tags`
+- **Description:** `Obliga tags Project, Owner y Environment en recursos`
+
+4. En el editor, pegar esta política:
+
+```json
+{
+  "tags": {
+    "Project": {
+      "tag_key": {
+        "@@assign": "Project"
+      },
+      "enforced_for": {
+        "@@assign": [
+          "ec2:instance",
+          "ec2:volume",
+          "s3:bucket",
+          "rds:db",
+          "lambda:function"
+        ]
       }
-      Environment = {
-        tag_value = {
-          "@@assign" = ["development", "staging", "production"]  # Solo estos valores
-        }
+    },
+    "Owner": {
+      "tag_key": {
+        "@@assign": "Owner"
+      },
+      "enforced_for": {
+        "@@assign": [
+          "ec2:instance",
+          "ec2:volume",
+          "rds:db"
+        ]
+      }
+    },
+    "Environment": {
+      "tag_key": {
+        "@@assign": "Environment"
+      },
+      "tag_value": {
+        "@@assign": [
+          "development",
+          "staging",
+          "production"
+        ]
+      },
+      "enforced_for": {
+        "@@assign": [
+          "ec2:instance",
+          "rds:db"
+        ]
       }
     }
-  })
+  }
 }
 ```
 
-> **🏆 Buena práctica: Tags obligatorios para cost allocation.**
+5. Click **"Create policy"**
+
+**Adjuntar a la OU Workloads:**
+1. Click en la policy recién creada
+2. Pestaña **"Targets"** → **"Attach"**
+3. Seleccionar **"Workloads"**
+4. Click **"Attach policy"**
+
+> **¿Qué hace esta Tag Policy?**
+> - Obliga que EC2, S3, RDS y Lambda tengan un tag `Project`
+> - Obliga que EC2 y RDS tengan un tag `Owner`
+> - `Environment` solo puede ser: development, staging o production
 >
-> Sin tags, Cost Explorer te muestra "$50 en EC2" pero no sabes si es
-> del proyecto A o B. Con tags obligatorios (`Project`, `Owner`), puedes
-> filtrar: "el proyecto X gastó $30 y el proyecto Y gastó $20".
->
-> AWS Cost Explorer usa estos tags para generar reportes por proyecto/equipo.
-
-> **¿Qué pasa si alguien crea un recurso sin tags?**
-> La Tag Policy NO bloquea la creación (eso lo hacen SCPs). Lo que hace es
-> reportar non-compliance. Para bloquear de verdad, necesitarías un SCP
-> con condición `aws:TagKeys`.
+> **⚠️ IMPORTANTE:** La Tag Policy no BLOQUEA crear recursos sin tags.
+> Solo reporta non-compliance. Para bloquear necesitarías un SCP adicional.
 
 ---
 
-## Paso 6: Aplicar
+## Paso 5: Activar Cost Allocation Tags
 
-```bash
-cd terraform/
-terraform init
-terraform plan
-terraform apply
-```
+Para que los tags aparezcan en Cost Explorer y puedas filtrar costos por proyecto:
 
----
-
-## Paso 7: Verificar
-
-```bash
-# Ver budgets creados
-aws budgets describe-budgets --account-id $(aws sts get-caller-identity --query Account --output text)
-
-# Ver tag policies
-aws organizations list-policies --filter TAG_POLICY
-```
-
-También puedes verificar en la consola:
-- Billing → Budgets → deberías ver tus 2 budgets
-- Organizations → Policies → Tag policies
-
----
-
-## Paso 8: Activar Cost Allocation Tags
-
-Para que los tags aparezcan en Cost Explorer, hay que activarlos:
-
-1. Ir a: Billing → Cost Allocation Tags
-2. Buscar: `Project`, `Owner`, `Environment`
-3. Seleccionar → Activate
+1. Ir a: https://console.aws.amazon.com/billing/home#/tags
+2. Pestaña **"User-defined cost allocation tags"**
+3. Si ves tags listados: seleccionar `Project`, `Owner`, `Environment` → **"Activate"**
+4. Si no ves ningún tag: es porque no has creado recursos con esos tags todavía
+   (se activan después cuando crees tu primer recurso con esos tags)
 
 > Los tags tardan ~24 horas en aparecer en Cost Explorer después de activarlos.
 
 ---
 
-## ✅ Etapa 5 completada
+## Paso 6: Verificar todo
+
+**Verificar budgets:**
+1. Ir a: https://console.aws.amazon.com/billing/home#/budgets
+2. Debes ver 2 budgets:
+   - `monthly-total-organization` ($50)
+   - `development-account-monthly` ($30)
+3. Click en cada uno para ver las alertas configuradas
+
+**Verificar tag policy:**
+1. Ir a Organizations → Policies → Tag policies
+2. Click en `require-cost-tags`
+3. En "Targets" debe aparecer "Workloads"
+
+---
+
+## ✅ Etapa 3 completada
 
 Ahora tienes:
-- ✅ Budget global con alertas al 50%, 80% y 100%
-- ✅ Budget específico para la cuenta development
+- ✅ Budget global con alertas al 50%, 80% y 100% ($50/mes)
+- ✅ Budget específico para development ($30/mes con alerta de forecast)
 - ✅ Tag Policy que obliga `Project`, `Owner`, `Environment`
-- ✅ Cost Allocation Tags activados
+- ✅ Cost Allocation Tags listos para activar
 
-Combinado con los SCPs de la etapa 4:
-- ✅ Nadie puede crear instancias caras en development
-- ✅ Nadie puede usar regiones fuera de us-east-1
-- ✅ Nadie puede apagar CloudTrail ni GuardDuty
+Combinado con los SCPs de la etapa 2:
+- ✅ Nadie puede crear instancias caras
+- ✅ Nadie puede usar regiones no autorizadas
+- ✅ Te llega un email si el gasto sube
 
-**Tu landing zone está lista.** Ahora puedes hacer labs en la cuenta `development`
-con la tranquilidad de que si algo se sale de control, te llega un email.
+**🎉 ¡Tu landing zone está lista!**
+
+Ahora puedes hacer tus labs (EKS, CDK, Serverless) en la cuenta `development`
+con la tranquilidad de que si algo se sale de control, te llega un email
+y los SCPs bloquean lo más peligroso.
+
+---
+
+## Errores comunes
+
+| Error | Causa | Solución |
+|-------|-------|----------|
+| No puedo crear budget | Sin permisos de billing | Activar IAM Access en billing (paso 1) |
+| No veo la cuenta development en el filtro | La cuenta es muy nueva | Esperar 24h (billing necesita datos) |
+| Tag Policy no aparece | No habilitaste Tag Policies | Organizations → Policies → Tag policies → Enable |
+| Tags no aparecen en Cost Explorer | Aún no has creado recursos con esos tags | Crear cualquier recurso con tag `Project=test` y esperar 24h |
