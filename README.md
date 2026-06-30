@@ -1,9 +1,13 @@
-# AWS Landing Zone
+# AWS Landing Zone (Lab Manual desde la Consola)
 
-Infraestructura base multi-cuenta para AWS con Organizations, seguridad, FinOps y gobernanza.
-A diferencia de los labs, esto es infraestructura REAL que dejas corriendo (es gratis).
+Laboratorio paso a paso para crear una infraestructura multi-cuenta en AWS.
+**Todo se hace desde la consola web de AWS** — no hay Terraform ni scripts.
+El objetivo es que entiendas cada cosa que estás creando y por qué.
 
-## Arquitectura
+A diferencia de los otros labs (EKS, CDK), esta infraestructura la dejas corriendo
+porque es la base de tu cuenta AWS y es gratis.
+
+## ¿Qué vas a construir?
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -12,16 +16,12 @@ A diferencia de los labs, esto es infraestructura REAL que dejas corriendo (es g
 │  Management Account (tu cuenta actual)                              │
 │  ├── Billing consolidado                                            │
 │  ├── Organizations policies (SCPs)                                  │
-│  ├── IAM Identity Center (SSO)                                      │
 │  └── Cost Explorer (todas las cuentas)                              │
 │                                                                     │
 │  ┌───────────────────────────────────────────────────────────────┐  │
 │  │  OU: Security                                                  │  │
 │  │  └── Cuenta: security                                         │  │
-│  │      ├── CloudTrail (logs de TODA la org)                     │  │
-│  │      ├── GuardDuty (detección de amenazas)                    │  │
-│  │      ├── Security Hub (postura de seguridad)                  │  │
-│  │      └── Config (compliance de recursos)                      │  │
+│  │      └── Para centralizar logs y monitoreo de seguridad       │  │
 │  └───────────────────────────────────────────────────────────────┘  │
 │                                                                     │
 │  ┌───────────────────────────────────────────────────────────────┐  │
@@ -29,11 +29,11 @@ A diferencia de los labs, esto es infraestructura REAL que dejas corriendo (es g
 │  │  └── Cuenta: development                                      │  │
 │  │      ├── Donde haces tus labs (EKS, Lambda, etc.)             │  │
 │  │      ├── Budget: $30/mes máximo                               │  │
-│  │      └── SCP: no puede crear instancias > xlarge              │  │
+│  │      └── SCP: no puede crear instancias caras                 │  │
 │  └───────────────────────────────────────────────────────────────┘  │
 │                                                                     │
 │  ┌───────────────────────────────────────────────────────────────┐  │
-│  │  OU: Suspended (cuentas que quieras cerrar después)            │  │
+│  │  OU: Suspended (para cuentas que quieras cerrar después)       │  │
 │  └───────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -44,46 +44,36 @@ A diferencia de los labs, esto es infraestructura REAL que dejas corriendo (es g
 |---------|-------|
 | AWS Organizations | **$0** (gratis) |
 | OUs y SCPs | **$0** (gratis) |
-| IAM Identity Center (SSO) | **$0** (gratis) |
-| CloudTrail (1 trail) | **$0** (free tier: 1 trail gratis) |
-| GuardDuty | **$0** (30 días gratis, luego ~$4/mes si lo dejas) |
-| Security Hub | **$0** (30 días gratis, luego ~$1/mes) |
-| AWS Config | ~$1-3/mes (por reglas evaluadas) |
-| S3 para logs | ~$0.50/mes |
-| **Total mensual (después de trials)** | **~$5-8/mes** |
+| Budgets y alertas | **$0** (gratis) |
+| Tag Policies | **$0** (gratis) |
+| **Total** | **$0 siempre** |
 
-> 💡 La mayoría es gratis o tiene free tier. Lo más "caro" es Config (~$3/mes).
-> Puedes desactivar GuardDuty y Config después del trial si no quieres pagar.
+> Todo lo que hacemos en este lab es 100% gratis para siempre.
 
 ## Etapas
 
-| # | Etapa | Qué creas | Costo |
-|---|-------|-----------|-------|
-| 1 | [Organization + Cuentas](./01-organization/) | Organization, OUs, cuentas hijas | $0 |
-| 2 | [Security Baseline](./02-security-baseline/) | CloudTrail, GuardDuty, Security Hub | $0 (30 días) |
-| 3 | [IAM Identity Center](./03-iam-identity-center/) | SSO para acceder a todas las cuentas | $0 |
-| 4 | [SCPs & Guardrails](./04-scps-guardrails/) | Políticas que restringen acciones peligrosas | $0 |
-| 5 | [FinOps & Cost Control](./05-finops-cost-control/) | Budgets, alertas, tags obligatorios | $0 |
-
-## ⚠️ IMPORTANTE: Esto NO es un lab que destruyes
-
-A diferencia de `cloud-platform-engineering`, esta infraestructura la dejas corriendo.
-Es la base de tu cuenta AWS. Destruirla significaría cerrar las cuentas hijas (toma 90 días).
+| # | Etapa | Qué haces | Tiempo |
+|---|-------|-----------|--------|
+| 1 | [Organization + Cuentas](./01-organization/) | Crear Organization, OUs y cuentas hijas | ~15 min |
+| 2 | [SCPs & Guardrails](./04-scps-guardrails/) | Crear políticas que restringen acciones peligrosas | ~10 min |
+| 3 | [FinOps & Cost Control](./05-finops-cost-control/) | Crear budgets y alertas de costos | ~10 min |
 
 ## Prerequisitos
 
-- Cuenta AWS existente (será tu management account)
-- AWS CLI configurado con permisos de admin
-- Terraform >= 1.5
-- 2 emails para las cuentas hijas (pueden ser aliases de Gmail)
+- Una cuenta AWS existente (será tu management account)
+- Acceso a la consola web de AWS con permisos de administrador
+- 2 emails para las cuentas hijas (pueden ser aliases de Gmail con el truco del `+`)
 
-## Quick Start
+## ⚠️ IMPORTANTE
 
-```bash
-git clone https://github.com/TU_USUARIO/aws-landing-zone.git
-cd aws-landing-zone
+- **Esto NO es un lab que destruyes al final.** Es infraestructura permanente.
+- Crear una Organization es fácil. Cerrar cuentas hijas toma 90 días.
+- No cuesta dinero mantenerlo, así que déjalo corriendo.
+- Si tu cuenta AWS es de una empresa, consulta antes de hacer esto.
 
-# Empezar por la etapa 1
-cd 01-organization/
-# Leer el README.md y seguir paso a paso
-```
+## Cómo seguir este lab
+
+1. Abre el README de la etapa 1
+2. Ten la consola de AWS abierta en otra pestaña del navegador
+3. Sigue cada paso exactamente como dice (con capturas mentales de lo que ves)
+4. Si algo no coincide con lo que describes, para y revisa antes de continuar
